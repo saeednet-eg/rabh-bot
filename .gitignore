@@ -1,0 +1,6 @@
+data/rabh.db
+data/rabh.db-journal
+data/rabh.db-wal
+data/rabh.db-shm
+data/*.tmp
+node_modules/

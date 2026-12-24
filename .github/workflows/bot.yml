@@ -1,0 +1,65 @@
+name: rabh-bot
+
+# البوت بيشتغل جوه الـjob لمدة RUN_MINUTES، والـjob الجديد بيبدأ كل ٦ ساعات.
+# الحساب المجاني في الريبو العام مفتوح الدقايق، فالتشغيل المتواصل مسموح.
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+# لو الريبو خاص: بدّل الـcron لـ "*/30 * * * *" وخلّي RUN_MINUTES = "1"
+# (الخاص بيدي ٢٠٠٠ دقيقة/شهر بس، مش كفاية لـ٢٤ ساعة متواصلة)
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rabh-bot
+  cancel-in-progress: false
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: إعداد git
+        run: |
+          git config user.name "rabh-bot"
+          git config user.email "rabh-bot@users.noreply.github.com"
+
+      - name: تشغيل البوت
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          ADMIN_IDS: ${{ secrets.ADMIN_IDS }}
+          STATE_KEY: ${{ secrets.STATE_KEY }}
+          RUN_MINUTES: "340"
+          CHECKPOINT_MINUTES: "15"
+        run: |
+          set -u
+          commit_state() {
+            git add -A data >/dev/null 2>&1 || true
+            if git diff --cached --quiet; then return 0; fi
+            git commit -q -m "state $(date -u +%FT%TZ) [skip ci]" || true
+            for i in 1 2 3; do
+              git pull --rebase --autostash -q >/dev/null 2>&1 || true
+              if git push -q >/dev/null 2>&1; then return 0; fi
+              sleep 5
+            done
+            echo "WARN: state push failed"
+          }
+
+          node bot.mjs &
+          BOT=$!
+          while kill -0 "$BOT" 2>/dev/null; do
+            sleep 900
+            commit_state
+          done
+          wait "$BOT" || true
+          commit_state
+          echo "الجلسة خلصت"
